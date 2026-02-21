@@ -6,13 +6,18 @@ import Dashboard from './pages/Dashboard';
 import IngresoVotos from './pages/IngresoVotos';
 import Usuarios from './pages/Usuarios';
 import Candidatos from './pages/Candidatos';
+import Waiting from './pages/Waiting';
 
 // Componente para proteger rutas privadas
 function PrivateRoute({ children }) {
-  const { currentUser } = useAuth();
+  const { currentUser, isAuthorized } = useAuth();
 
   if (!currentUser) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (!isAuthorized) {
+    return <Navigate to="/waiting" replace />;
   }
 
   return children;
@@ -56,6 +61,7 @@ function App() {
               </PrivateRoute>
             }
           />
+          <Route path="/waiting" element={<Waiting />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </AuthProvider>

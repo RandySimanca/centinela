@@ -14,6 +14,12 @@ service cloud.firestore {
          get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == 'admin')
       );
     }
+
+    function isNotBlocked() {
+      return isAuthenticated() && 
+        (!exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) ||
+         get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.bloqueado != true);
+    }
     
     // ========== REGLAS GLOBALES DE LECTURA ==========
     
@@ -51,21 +57,21 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     
-    // Conteos: Solo usuarios autenticados pueden crear reportes. Solo admins pueden borrar.
+    // Conteos: Solo usuarios autenticados no bloqueados pueden crear reportes. Solo admins pueden borrar.
     match /conteos/{mesaId} {
-      allow create, update: if isAuthenticated(); 
+      allow create, update: if isAuthenticated() && isNotBlocked(); 
       allow delete: if isAdmin();
     }
     
-    // Permitir guardar fotos en subcolección (Desanidado para mayor claridad y seguridad)
+    // Permitir guardar fotos en subcolección
     match /conteos/{mesaId}/fotos/{photoId} {
-      allow read, write: if isAuthenticated();
+      allow read, write: if isAuthenticated() && isNotBlocked();
     }
     
-    // Estadísticas y Config: Solo admins modifican configuraciones.
+    // Estadísticas y Config: Solo usuarios no bloqueados pueden actualizar (si es necesario por la lógica del app)
     match /estadisticas/{doc} { 
       allow read: if isAuthenticated();
-      allow write: if isAuthenticated(); 
+      allow write: if isAuthenticated() && isNotBlocked(); 
     }
     match /municipios/{municipioId}/puestos/{puestoId} {
       allow update: if isAuthenticated() && 

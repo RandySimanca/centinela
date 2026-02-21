@@ -60,6 +60,7 @@ export function AuthProvider({ children }) {
     }, []);
 
     const isAdminEmail = currentUser?.email === 'admin@centinela.com';
+    const isBlocked = userData?.bloqueado === true;
 
     const value = {
         currentUser,
@@ -67,7 +68,8 @@ export function AuthProvider({ children }) {
         login,
         logout,
         isAdmin: userData?.rol === 'admin' || isAdminEmail,
-        isAuthorized: userData?.autorizado === true || userData?.rol === 'admin' || isAdminEmail
+        isBlocked,
+        isAuthorized: (userData?.autorizado === true || userData?.rol === 'admin' || isAdminEmail) && !isBlocked
     };
 
     return (

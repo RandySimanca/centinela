@@ -78,6 +78,12 @@ export default function IngresoVotos() {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        if (userData?.bloqueado) {
+            setError('Tu cuenta está bloqueada y no puedes enviar reportes.');
+            return;
+        }
+
         setError('');
         setSuccess(false);
 

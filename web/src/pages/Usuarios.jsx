@@ -3,7 +3,7 @@ import { collection, query, onSnapshot, doc, updateDoc, deleteDoc, serverTimesta
 import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../components/layout/DashboardLayout";
-import { UserCheck, UserX, Clock, Shield, Search } from "lucide-react";
+import { UserCheck, UserX, Clock, Shield, Search, Trash2 } from "lucide-react";
 
 export default function Usuarios() {
     const { isAdmin } = useAuth();
@@ -39,13 +39,30 @@ export default function Usuarios() {
         }
     };
 
+    const handleToggleBloqueo = async (user) => {
+        const nuevoEstado = !user.bloqueado;
+        const accion = nuevoEstado ? "bloquear" : "desbloquear";
+
+        if (window.confirm(`¿Estás seguro de que deseas ${accion} a este usuario?`)) {
+            try {
+                await updateDoc(doc(db, "usuarios", user.id), {
+                    bloqueado: nuevoEstado
+                });
+            } catch (error) {
+                console.error(`Error al ${accion} usuario:`, error);
+                alert(`Error al ${accion} al usuario`);
+            }
+        }
+    };
+
     const handleEliminar = async (userId) => {
-        if (window.confirm("¿Estás seguro de que deseas eliminar este usuario?")) {
+        if (window.confirm("¿Estás seguro de que deseas eliminar permanentemente a este usuario? Esta acción no se puede deshacer.")) {
             try {
                 await deleteDoc(doc(db, "usuarios", userId));
+                alert("Usuario eliminado exitosamente.");
             } catch (error) {
                 console.error("Error al eliminar usuario:", error);
-                alert("Error al eliminar al usuario");
+                alert("Error al eliminar al usuario.");
             }
         }
     };
@@ -144,11 +161,11 @@ export default function Usuarios() {
                                             <tr key={user.id} className="hover:bg-slate-50 transition-colors">
                                                 <td className="px-6 py-4">
                                                     <div className="flex items-center gap-3">
-                                                        <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold uppercase">
+                                                        <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold uppercase ${user.bloqueado ? 'bg-slate-200 text-slate-500' : 'bg-blue-100 text-blue-600'}`}>
                                                             {user.nombre?.charAt(0)}
                                                         </div>
                                                         <div>
-                                                            <p className="font-semibold text-slate-900">{user.nombre}</p>
+                                                            <p className={`font-semibold ${user.bloqueado ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{user.nombre}</p>
                                                             <p className="text-xs text-blue-600 font-medium uppercase">{user.rol}</p>
                                                         </div>
                                                     </div>
@@ -161,6 +178,10 @@ export default function Usuarios() {
                                                     {user.rol === 'admin' ? (
                                                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
                                                             <Shield className="w-3 h-3" /> Siempre Autorizado
+                                                        </span>
+                                                    ) : user.bloqueado ? (
+                                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-700">
+                                                            <UserX className="w-3 h-3" /> Bloqueado
                                                         </span>
                                                     ) : user.autorizado ? (
                                                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-green-50 text-green-700">
@@ -188,11 +209,20 @@ export default function Usuarios() {
                                                         )}
                                                         {user.rol !== 'admin' && (
                                                             <button
+                                                                onClick={() => handleToggleBloqueo(user)}
+                                                                className={`p-2 rounded-lg transition-colors ${user.bloqueado ? 'text-blue-600 hover:bg-blue-50' : 'text-red-500 hover:bg-red-50'}`}
+                                                                title={user.bloqueado ? "Desbloquear" : "Bloquear"}
+                                                            >
+                                                                {user.bloqueado ? <UserCheck className="w-5 h-5" /> : <UserX className="w-5 h-5" />}
+                                                            </button>
+                                                        )}
+                                                        {user.rol !== 'admin' && (
+                                                            <button
                                                                 onClick={() => handleEliminar(user.id)}
                                                                 className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                                                title="Eliminar"
+                                                                title="Eliminar permanentemente"
                                                             >
-                                                                <UserX className="w-5 h-5" />
+                                                                <Trash2 className="w-5 h-5" />
                                                             </button>
                                                         )}
                                                     </div>
