@@ -66,7 +66,7 @@ export default function Dashboard() {
                         </Text>
                         <View className="mt-4 pt-4 border-t border-white/20">
                             <Text className="text-white/80 text-xs text-center">
-                                Sincronizado en tiempo real
+                                Votos Procesados y Sincronizados en tiempo real
                             </Text>
                         </View>
                     </View>
