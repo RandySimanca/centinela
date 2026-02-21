@@ -13,7 +13,7 @@ import { ImagePickerE14 } from '../../src/components/ImagePickerE14';
 import { Save, AlertCircle, CheckCircle2 } from 'lucide-react-native';
 
 export default function IngresoVotos() {
-    const { currentUser, userData } = useAuth();
+    const { currentUser, userData, isBlocked } = useAuth();
     const { puestos, mesas, candidates, loading: loadingData } = useMunicipioData();
     const { reportedMesaIds } = useRealtimeData();
     const [loading, setLoading] = useState(false);
@@ -82,6 +82,11 @@ export default function IngresoVotos() {
     const estaCuadrada = diferenciaE14Urna === 0 && estadoNivelacion !== 'error_exceso' && estadoNivelacion !== 'error_falta' && selectedMesa !== '';
 
     const handleSubmit = async () => {
+        if (isBlocked) {
+            Alert.alert('Error', 'Tu cuenta está bloqueada y no puedes enviar reportes.');
+            return;
+        }
+
         if (!estaCuadrada) {
             Alert.alert('Error', 'El acta no está cuadrada correctamente.');
             return;

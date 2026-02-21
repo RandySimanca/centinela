@@ -31,7 +31,13 @@ export function AuthProvider({ children }) {
                             fechaRegistro: serverTimestamp()
                         }).catch(e => console.error("[AuthContext] Error auto-creating admin:", e));
                     }
-                    setUserData(exists ? snapshot.data() : null);
+                    const data = exists ? snapshot.data() : null;
+                    console.log(`[AuthContext] Datos de usuario: ${JSON.stringify({
+                        autorizado: data?.autorizado,
+                        bloqueado: data?.bloqueado,
+                        rol: data?.rol
+                    })}`);
+                    setUserData(data);
                     setLoading(false);
                 }, (error) => {
                     // Si hay error de permisos (común en logout), ignoramos silenciosamente si no hay usuario
@@ -63,10 +69,20 @@ export function AuthProvider({ children }) {
     };
 
     const isAdminEmail = currentUser?.email === 'admin@centinela.com';
-    const isAuthorized = userData?.autorizado === true || userData?.rol === 'admin' || isAdminEmail;
+    const isBlocked = userData?.bloqueado === true;
+    const isAuthorized = (userData?.autorizado === true || userData?.rol === 'admin' || isAdminEmail) && !isBlocked;
 
     return (
-        <AuthContext.Provider value={{ currentUser, userData, login, logout, loading, isAuthorized, isAdmin: userData?.rol === 'admin' || isAdminEmail }}>
+        <AuthContext.Provider value={{
+            currentUser,
+            userData,
+            login,
+            logout,
+            loading,
+            isAuthorized,
+            isBlocked,
+            isAdmin: userData?.rol === 'admin' || isAdminEmail
+        }}>
             {!loading && children}
         </AuthContext.Provider>
     );
