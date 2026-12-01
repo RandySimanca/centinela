@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Menu, X, LayoutDashboard, Vote, Users, UserCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/Button';
+import { NuevaMesaBanner } from '../dashboard/NuevaMesaBanner';
 
 export function DashboardLayout({ children, title }) {
     const { currentUser, userData, logout } = useAuth();
@@ -124,6 +125,8 @@ export function DashboardLayout({ children, title }) {
                     </div>
                 )}
             </header>
+
+            <NuevaMesaBanner />
 
             {/* Main Content */}
             <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

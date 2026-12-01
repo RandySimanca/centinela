@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { View, Text, ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { doc, setDoc, getDoc, updateDoc, serverTimestamp, increment } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, writeBatch, increment } from 'firebase/firestore';
 import { db } from '../../src/firebase';
 import { useAuth } from '../../src/context/AuthContext';
 import { useMunicipioData } from '../../src/hooks/useMunicipioData';
@@ -16,7 +16,9 @@ export default function IngresoVotos() {
     const { currentUser, userData, isBlocked } = useAuth();
     const { puestos, mesas, candidates, loading: loadingData } = useMunicipioData();
     const { reportedMesaIds } = useRealtimeData();
+    const [localReportedIds, setLocalReportedIds] = useState([]);
     const [loading, setLoading] = useState(false);
+    const submittingRef = useRef(false);
     const router = useRouter();
 
     // Estados del formulario
@@ -32,11 +34,30 @@ export default function IngresoVotos() {
     // State for the photo
     const [fotoE14, setFotoE14] = useState([]);
 
+    const mesasReportadasSet = useMemo(
+        () => new Set([...reportedMesaIds, ...localReportedIds]),
+        [reportedMesaIds, localReportedIds]
+    );
+
     // Filtrar mesas según puesto y EXCLUIR las que ya fueron reportadas
     const mesasFiltradas = mesas.filter(m =>
         m.puestoId === selectedPuesto &&
-        !reportedMesaIds.includes(m.id)
+        !mesasReportadasSet.has(m.id)
     );
+
+    const mesaYaReportada = Boolean(selectedMesa) && mesasReportadasSet.has(selectedMesa);
+
+    const resetFormulario = () => {
+        setSelectedMesa('');
+        setVotantesFQ11('');
+        setVotosUrna('');
+        setVotosIncinerados('');
+        setVotosBlanco('');
+        setVotosNulos('');
+        setVotosNoMarcados('');
+        setVotosPorCandidato({});
+        setFotoE14([]);
+    };
 
     // Cálculos de validación (Igual que en Web)
     const calcularSumaTotal = () => {
@@ -82,8 +103,16 @@ export default function IngresoVotos() {
     const estaCuadrada = diferenciaE14Urna === 0 && estadoNivelacion !== 'error_exceso' && estadoNivelacion !== 'error_falta' && selectedMesa !== '';
 
     const handleSubmit = async () => {
+        if (submittingRef.current || loading) return;
+
         if (isBlocked) {
             Alert.alert('Error', 'Tu cuenta está bloqueada y no puedes enviar reportes.');
+            return;
+        }
+
+        if (mesaYaReportada) {
+            Alert.alert('Mesa ya informada', 'Esta mesa ya fue informada y no puede volver a enviarse.');
+            setSelectedMesa('');
             return;
         }
 
@@ -92,19 +121,32 @@ export default function IngresoVotos() {
             return;
         }
 
+        const mesaIdEnvio = selectedMesa;
+        const puestoIdEnvio = selectedPuesto;
+        const fotosEnvio = fotoE14 ? [...fotoE14] : [];
+
         try {
+            submittingRef.current = true;
             setLoading(true);
             console.log("[IngresoVotos] Iniciando proceso de guardado...");
 
-            const mesaRef = doc(db, 'conteos', selectedMesa);
-            const mesaData = mesas.find(m => m.id === selectedMesa);
+            const mesaRef = doc(db, 'conteos', mesaIdEnvio);
+            const mesaSnap = await getDoc(mesaRef);
+            if (mesaSnap.exists()) {
+                setLocalReportedIds(prev => (prev.includes(mesaIdEnvio) ? prev : [...prev, mesaIdEnvio]));
+                setSelectedMesa('');
+                Alert.alert('Mesa ya informada', 'Esta mesa ya fue contabilizada y no puede volver a enviarse.');
+                return;
+            }
+
+            const mesaData = mesas.find(m => m.id === mesaIdEnvio);
 
             // Usamos ISO string en lugar de serverTimestamp para evitar dependencias de red
             const timestampLocal = new Date().toISOString();
 
             const conteoData = {
-                mesaId: selectedMesa,
-                puestoId: selectedPuesto,
+                mesaId: mesaIdEnvio,
+                puestoId: puestoIdEnvio,
                 numeroMesa: mesaData.numero,
                 numeroGlobal: mesaData.numeroGlobal,
                 votantesFQ11: habilitadosQ11,
@@ -119,25 +161,15 @@ export default function IngresoVotos() {
                 reportadoPor: currentUser.uid,
                 reportadoPorNombre: userData?.nombre || 'Desconocido',
                 // Metadatos de fotos (el contenido se guarda en subcolección)
-                hasPhotos: fotoE14 && fotoE14.length > 0,
-                photoCount: fotoE14 ? fotoE14.length : 0
+                hasPhotos: fotosEnvio.length > 0,
+                photoCount: fotosEnvio.length
             };
 
             candidates.forEach(cand => {
                 conteoData.porCandidato[cand.id] = parseInt(votosPorCandidato[cand.id]) || 0;
             });
 
-            // LIBERAMOS LA INTERFAZ INMEDIATAMENTE
-            setLoading(false);
-
-            // 1. Guardar datos principales del acta
-            const saveActaPromise = setDoc(mesaRef, conteoData)
-                .catch(err => {
-                    console.error("❌ [IngresoVotos] ERROR al guardar ACTA:", err);
-                    throw err;
-                });
-
-            // 2. Guardar Estadísticas
+            // 2. Preparar Estadísticas
             const statsRef = doc(db, 'estadisticas', 'resumen_tiempo_real');
             const statsUpdate = {
                 totalMesas: 92, // Aseguramos que siempre esté presente
@@ -158,59 +190,61 @@ export default function IngresoVotos() {
                 }
             });
 
-            const updateStatsPromise = setDoc(statsRef, statsUpdate, { merge: true })
-                .catch(err => {
-                    console.error("❌ [IngresoVotos] ERROR al actualizar ESTADISTICAS (setDoc):", err);
-                    throw err;
-                });
+            // Guardado atómico del acta y las estadísticas para evitar duplicados o descuadres
+            const batch = writeBatch(db);
+            batch.set(mesaRef, conteoData);
+            batch.set(statsRef, statsUpdate, { merge: true });
+            await batch.commit();
 
-            // 3. Actualizar Progreso del Puesto (NUEVO)
-            const puestoRef = doc(db, 'municipios', 'pueblo-nuevo', 'puestos', selectedPuesto);
+            // Bloquear inmediatamente la mesa en el cliente y limpiar el formulario
+            setLocalReportedIds(prev => (prev.includes(mesaIdEnvio) ? prev : [...prev, mesaIdEnvio]));
+            resetFormulario();
+
+            // 3. Actualizar progreso del puesto y guardar fotos en segundo plano
+            const puestoRef = doc(db, 'municipios', 'pueblo-nuevo', 'puestos', puestoIdEnvio);
             const updatePuestoPromise = updateDoc(puestoRef, {
                 mesasContabilizadas: increment(1)
             }).catch(err => {
                 console.error("❌ [IngresoVotos] ERROR al actualizar PUESTO:", err);
-                // No lanzamos error para no bloquear el flujo principal si esto falla
             });
 
-            // 3. Guardar Fotos en Subcolección (para evitar límite 1MB)
-            const photoPromises = [];
-            if (fotoE14 && fotoE14.length > 0) {
-                fotoE14.forEach((base64String, index) => {
-                    // Usar subcolección 'fotos' dentro del documento de la mesa
-                    const photoRef = doc(db, 'conteos', selectedMesa, 'fotos', index.toString());
-                    photoPromises.push(
-                        setDoc(photoRef, {
-                            base64: base64String,
-                            index: index,
-                            timestamp: timestampLocal
-                        }).catch(err => {
-                            console.error(`❌ [IngresoVotos] ERROR al guardar FOTO ${index}:`, err);
-                            throw err;
-                        })
-                    );
+            const photoPromises = fotosEnvio.map((base64String, index) => {
+                const photoRef = doc(db, 'conteos', mesaIdEnvio, 'fotos', index.toString());
+                return setDoc(photoRef, {
+                    base64: base64String,
+                    index: index,
+                    timestamp: timestampLocal
+                }).catch(err => {
+                    console.error(`❌ [IngresoVotos] ERROR al guardar FOTO ${index}:`, err);
+                    throw err;
                 });
-            }
+            });
 
-            // Ejecutar todo en segundo plano
-            Promise.all([saveActaPromise, updateStatsPromise, updatePuestoPromise, ...photoPromises])
+            Promise.all([updatePuestoPromise, ...photoPromises])
                 .then(() => {
                     console.log("✅ [IngresoVotos] Transacción completa: Acta, Stats y Fotos guardadas.");
                 })
                 .catch(err => {
-                    console.error("⚠️ [IngresoVotos] Error en al menos una operación de guardado:", err);
-                    // No bloqueamos al usuario porque la mayoría de datos probablemente se guardaron
+                    console.error("⚠️ [IngresoVotos] Error en operación secundaria:", err);
                 });
 
             Alert.alert(
                 'Éxito',
-                'Reporte enviado correctamente y se sincronizará en segundo plano.',
+                'Reporte enviado correctamente.',
                 [{ text: 'Entendido', onPress: () => router.push('/(tabs)/dashboard') }]
             );
 
         } catch (error) {
             console.error("[IngresoVotos] Error fatal:", error);
-            Alert.alert('Error', 'Hubo un problema al procesar el acta');
+            if (error?.code === 'permission-denied') {
+                setLocalReportedIds(prev => (prev.includes(mesaIdEnvio) ? prev : [...prev, mesaIdEnvio]));
+                setSelectedMesa('');
+                Alert.alert('Mesa ya informada', 'Esta mesa ya fue informada previamente o no tienes permisos para enviarla.');
+            } else {
+                Alert.alert('Error', 'Hubo un problema al procesar el acta. Verifica tu conexión e intenta de nuevo.');
+            }
+        } finally {
+            submittingRef.current = false;
             setLoading(false);
         }
     };
@@ -253,6 +287,7 @@ export default function IngresoVotos() {
                             onSelect={setSelectedMesa}
                             disabled={!selectedPuesto}
                             placeholder={selectedPuesto ? "Selecciona la mesa" : "Primero elige puesto"}
+                            error={mesaYaReportada ? 'Esta mesa ya fue informada y no puede volver a enviarse.' : undefined}
                         />
                     </View>
 
@@ -359,7 +394,7 @@ export default function IngresoVotos() {
                         title="Enviar Reporte E-14"
                         onPress={handleSubmit}
                         isLoading={loading}
-                        disabled={!estaCuadrada}
+                        disabled={!estaCuadrada || mesaYaReportada}
                         className="mb-10"
                     />
 

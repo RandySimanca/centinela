@@ -57,15 +57,19 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     
-    // Conteos: Solo usuarios autenticados no bloqueados pueden crear reportes. Solo admins pueden borrar.
+    // Conteos: Solo usuarios autenticados no bloqueados pueden crear reportes una única vez. Solo admins pueden borrar.
     match /conteos/{mesaId} {
-      allow create, update: if isAuthenticated() && isNotBlocked(); 
+      allow create: if isAuthenticated() && isNotBlocked();
+      allow update: if false;
       allow delete: if isAdmin();
     }
     
-    // Permitir guardar fotos en subcolección
+    // Permitir guardar fotos en subcolección (sin sobrescritura)
     match /conteos/{mesaId}/fotos/{photoId} {
-      allow read, write: if isAuthenticated() && isNotBlocked();
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isNotBlocked();
+      allow update: if false;
+      allow delete: if isAdmin();
     }
     
     // Estadísticas y Config: Solo usuarios no bloqueados pueden actualizar (si es necesario por la lógica del app)
