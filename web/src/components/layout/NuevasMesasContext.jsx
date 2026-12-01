@@ -37,8 +37,9 @@ export function NuevasMesasProvider({ children }) {
         }
 
         let cancelado = false;
-        // Mesas que ya existían (o ya avisamos) para no repetir avisos
-        const vistos = new Set();
+        // Mesas que ya existían (o ya avisamos) -> firma de su último reporte
+        const vistos = new Map();
+        const firma = (d) => `${d.timestamp}|${d.sumaTotal}|${d.reportadoPor}`;
         // La primera carga trae todas las mesas ya informadas: no son "nuevas"
         let lineaBaseLista = false;
 
@@ -63,40 +64,51 @@ export function NuevasMesasProvider({ children }) {
             collection(db, 'conteos'),
             (snap) => {
                 if (!lineaBaseLista) {
-                    snap.docs.forEach((d) => vistos.add(d.id));
+                    snap.docs.forEach((d) => vistos.set(d.id, firma(d.data())));
                     // Si llegó primero desde caché, esperamos el snapshot del servidor
-                    if (!snap.metadata.fromCache) lineaBaseLista = true;
+                    if (!snap.metadata.fromCache) {
+                        lineaBaseLista = true;
+                        console.log(`[NuevasMesas] Escuchando conteos. Mesas ya informadas: ${snap.size}`);
+                    }
                     return;
                 }
 
                 const nuevas = [];
                 snap.docChanges().forEach((change) => {
+                    const id = change.doc.id;
                     if (change.type === 'removed') {
                         // Si borran la mesa y la vuelven a informar, debe avisar de nuevo
-                        vistos.delete(change.doc.id);
+                        vistos.delete(id);
                         return;
                     }
-                    if (change.type !== 'added') return;
-                    if (vistos.has(change.doc.id)) return;
-                    vistos.add(change.doc.id);
+
+                    const data = change.doc.data();
+                    const esNueva = !vistos.has(id);
+                    // Misma mesa reinformada (setDoc sobre el mismo documento): llega como 'modified'
+                    const reinformada = !esNueva && change.type === 'modified' && vistos.get(id) !== firma(data);
+                    vistos.set(id, firma(data));
+                    if (!esNueva && !reinformada) return;
 
                     // Escritura hecha desde este mismo navegador (ej. el admin cargando votos)
                     if (change.doc.metadata.hasPendingWrites) return;
 
                     // Se descartan las fotos en base64 (legacy): pueden pesar mucho y no se usan en el aviso
                     // eslint-disable-next-line no-unused-vars
-                    const { fotosE14, fotoE14, ...conteo } = change.doc.data();
+                    const { fotosE14, fotoE14, ...conteo } = data;
+                    console.log(`[NuevasMesas] ${esNueva ? 'Mesa nueva' : 'Mesa actualizada'}: ${id}`);
                     nuevas.push({
-                        id: change.doc.id,
+                        id,
+                        tipo: esNueva ? 'nueva' : 'actualizada',
                         recibidaEn: Date.now(),
-                        conteo: { ...conteo, mesaId: conteo.mesaId || change.doc.id }
+                        conteo: { ...conteo, mesaId: conteo.mesaId || id }
                     });
                 });
 
                 if (nuevas.length > 0) {
                     // La más reciente primero
+                    const ids = new Set(nuevas.map((n) => n.id));
                     setNotificaciones((prev) =>
-                        [...nuevas.reverse(), ...prev].slice(0, MAX_NOTIFICACIONES)
+                        [...nuevas.reverse(), ...prev.filter((n) => !ids.has(n.id))].slice(0, MAX_NOTIFICACIONES)
                     );
                 }
             },

@@ -46,7 +46,7 @@ export function NuevaMesaBanner() {
                         </div>
                         <div className="min-w-0">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-green-700 dark:text-green-300">
-                                Nueva mesa informada
+                                {actual.tipo === 'actualizada' ? 'Mesa reinformada (actualizada)' : 'Nueva mesa informada'}
                                 {pendientes > 0 && (
                                     <span className="ml-2 normal-case tracking-normal bg-green-600 text-white px-2 py-0.5 rounded-full text-[10px] font-medium">
                                         +{pendientes} más sin revisar
