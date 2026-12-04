@@ -49,9 +49,9 @@ service cloud.firestore {
     
     // ========== REGLAS DE ESCRITURA PROTEGIDAS ==========
     
-    // Usuarios: Solo el propio usuario puede crear su perfil inicial. Solo admins pueden autorizar.
+    // Usuarios: El propio usuario o un admin pueden crear el perfil inicial. Solo admins pueden autorizar.
     match /usuarios/{userId} {
-      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow create: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
       allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && 
                                    request.resource.data.autorizado == resource.data.autorizado);
       allow delete: if isAdmin();
